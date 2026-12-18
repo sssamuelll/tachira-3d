@@ -2,14 +2,15 @@ import { useState, type CSSProperties, type ReactNode } from 'react'
 import { T, css3 } from './theme'
 import { Lupa, Equis, Territorio, Via, Capa, Sello } from './icons'
 import { SUGERENCIAS, type Grupo, type Resultado } from './search'
+import { borde, usarMovil } from './movil'
 
 // El riel entero no intercepta el puntero; cada tarjeta sí. Debajo hay un
 // lienzo WebGL que recibe clics, órbitas y el lazo: si el riel capturara los
 // eventos, la franja izquierda del mapa dejaría de responder aunque se vea
 // vacía.
 const riel: CSSProperties = {
-  position: 'fixed', top: 12, left: 12, zIndex: 20,
-  width: T.riel, maxWidth: 'calc(100vw - 24px)',
+  position: 'fixed', top: borde('top'), left: borde('left'), zIndex: 20,
+  width: T.riel, maxWidth: 'calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))',
   display: 'flex', flexDirection: 'column', gap: 8,
   pointerEvents: 'none', fontFamily: T.fuente,
 }
@@ -49,6 +50,7 @@ export function SearchPanel ({ q, onQ, grupos, activa, onElegir, ficha }: {
   ficha: ReactNode | null
 }) {
   const [enfocado, setEnfocado] = useState(false)
+  const movil = usarMovil()
   const hayConsulta = q.trim().length > 0
   const primero = grupos[0]?.items[0]
 
@@ -96,7 +98,7 @@ export function SearchPanel ({ q, onQ, grupos, activa, onElegir, ficha }: {
       </div>
 
       {cuerpo && (
-        <div style={{ ...tarjeta, overflow: 'hidden', maxHeight: 'calc(100vh - 84px)', overflowY: 'auto' }}>
+        <div style={{ ...tarjeta, overflow: 'hidden', maxHeight: movil ? '50dvh' : 'calc(100dvh - 84px)', overflowY: 'auto', overscrollBehavior: 'contain' }}>
           {cuerpo}
         </div>
       )}
