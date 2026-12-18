@@ -1,6 +1,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { Canvas, useFrame, useThree, useStore } from '@react-three/fiber'
 import { OrbitControls } from '@react-three/drei'
+import { TOUCH } from 'three'
 import { Sky } from './scene/Sky'
 import { TerrainLod } from './scene/TerrainLod'
 import { Roads } from './scene/Roads'
@@ -23,6 +24,7 @@ import { capasDesdeUrl, capasAUrl } from './ui/capasUrl'
 import { Foto, PanelFoto, type ApiFoto, type EstadoFoto } from './foto/Foto'
 import { indexar, buscar, type Resultado } from './ui/search'
 import { usarTema } from './ui/usarTema'
+import { usarMovil, borde } from './ui/movil'
 import { T, nf } from './ui/theme'
 import type { Escala } from './ui/escala'
 import type { Mirilla } from './ui/disco'
@@ -45,6 +47,9 @@ type PickerApi = ReturnType<typeof usePicking>
 // como clic. Calibrable: 5 px absorbe el temblor de una mano sobre un trackpad
 // sin tragarse un clic deliberado (una órbita real mueve decenas de píxeles).
 const UMBRAL_CLIC_PX = 5
+// Un dedo no es un trackpad: la yema rueda al levantarse y un toque limpio
+// se mueve 6 a 10 px. 10 es la tolerancia de toque de MapLibre (tap_recognizer).
+const UMBRAL_TOQUE_PX = 10
 
 // Cuánto vale la marca que deja un marcador de capa al tocarlo. Entre su
 // pointerdown y el click nativo del mismo gesto pasan milisegundos; un segundo
@@ -144,7 +149,8 @@ function Picker (
     // -> una órbita -> nada. De paso ahorra un pase completo de picking por
     // cada órbita, que hoy se pagaba entero.
     let desde: { x: number; y: number } | null = null
-    const onDown = (ev: PointerEvent) => { desde = { x: ev.clientX, y: ev.clientY } }
+    let dedo = false
+    const onDown = (ev: PointerEvent) => { desde = { x: ev.clientX, y: ev.clientY }; dedo = ev.pointerType === 'touch' }
     const onClick = (ev: MouseEvent) => {
       // Un clic que empezó sobre un marcador de capa abre su ficha y no toca las
       // vías: sin esto, mirar un hospital borraba la selección con la que
@@ -161,9 +167,14 @@ function Picker (
       const marca = scene.userData.marcadorTocado as number | undefined
       scene.userData.marcadorTocado = 0
       if (marca && performance.now() - marca < VIGENCIA_MARCADOR_MS) return
-      if (desde && Math.hypot(ev.clientX - desde.x, ev.clientY - desde.y) > UMBRAL_CLIC_PX) return
+      if (desde && Math.hypot(ev.clientX - desde.x, ev.clientY - desde.y) > (dedo ? UMBRAL_TOQUE_PX : UMBRAL_CLIC_PX)) return
       const r = el.getBoundingClientRect()
-      onPick(pickAt(ev.clientX - r.left, ev.clientY - r.top), ev.shiftKey)
+      const i = pickAt(ev.clientX - r.left, ev.clientY - r.top)
+      // Con el dedo, un toque que no le atina a nada no borra la selección: a
+      // escala de ciudad hay decenas de vías bajo un pulgar y fallar es lo
+      // normal, no una orden. Vaciarla queda en la ✕ de la ficha.
+      if (i == null && dedo) return
+      onPick(i, ev.shiftKey)
     }
     el.addEventListener('pointerdown', onDown)
     el.addEventListener('click', onClick)
@@ -314,6 +325,7 @@ export default function App () {
   const [elegido, setElegido] = useState<{ capa: Capa; rasgo: Rasgo } | null>(null)
   const [objetivo, setObjetivo] = useState<Encuadre | null>(null)
   const [selected, setSelected] = useState<Set<number>>(new Set())
+  const movil = usarMovil()
   const [lassoOn, setLassoOn] = useState(false)
   // La foto satelital, encendida de entrada: para decidir sobre una vía lo que
   // importa es si la calzada de la foto está partida, no de qué color pinta la
@@ -644,7 +656,7 @@ export default function App () {
           tesela de relieve o de foto que llega, más el presupuesto de nodos
           cuando se gasta entero (TerrainLod.tsx). El trazador de Foto lleva su
           propio rAF y no depende de este bucle. */}
-      <Canvas frameloop="demand" shadows="percentage" dpr={[1, 1.5]} camera={{ position: [0, 55000, 100000], near: 10, far: 2_000_000, fov: 45 }}>
+      <Canvas frameloop="demand" shadows="percentage" dpr={movil ? [1, 1.25] : [1, 1.5]} camera={{ position: [0, 55000, 100000], near: 10, far: 2_000_000, fov: 45 }}>
         {(import.meta.env.DEV || new URLSearchParams(location.search).get('diagnostico') === '1') && <PuenteEscena />}
         <Suspense fallback={null}>
           <Sky date={date} />
@@ -685,7 +697,14 @@ export default function App () {
               también escucha, el lazo sale torcido y la vista se mueve sola. */}
           {/* Radio inicial; Vista lo ajusta cada cuadro a la altura mínima
               sobre el terreno, que no equivale a la distancia al target. */}
-          <OrbitControls makeDefault minDistance={30} maxDistance={400000} enabled={!lassoOn} />
+          {/* En el teléfono la gramática es la de un mapa y no la de un visor
+              3D (three/examples MapControls, MapLibre): un dedo panea sobre el
+              suelo -- es el gesto que pone la vía bajo el pulgar --, y dos
+              dedos acercan y giran. Panear sobre el plano y no sobre la
+              pantalla: en oblicuo, arrastrar hacia arriba tiene que avanzar
+              por el terreno, no subir el centro hacia el cielo. */}
+          <OrbitControls makeDefault minDistance={30} maxDistance={400000} enabled={!lassoOn}
+            {...(movil ? { touches: { ONE: TOUCH.PAN, TWO: TOUCH.DOLLY_ROTATE }, screenSpacePanning: false } : {})} />
           <FlyTo objetivo={objetivo} />
           <Vista api={vista} onEscala={setEscala} mirilla={mirilla} />
           <AvisaCuandoDibuja onListo={() => setDibujado(true)} />
@@ -741,10 +760,11 @@ export default function App () {
         onAcercar={() => vista.current?.acercar()}
         onAlejar={() => vista.current?.alejar()}
         onFoto={() => foto.current?.tomar()}
+        movil={movil}
       />
 
       {elegido && (
-        <div style={{ position: 'fixed', left: 12, top: 12, zIndex: 21 }}>
+        <div style={{ position: 'fixed', left: borde('left'), top: borde('top'), zIndex: 21, maxWidth: 'calc(100vw - 24px)' }}>
           <FichaRasgo capa={elegido.capa} rasgo={elegido.rasgo}
             onCerrar={() => setElegido(null)} />
         </div>
@@ -760,25 +780,44 @@ export default function App () {
 
       {/* Se monta cuando tiene su rejilla (terrain.bin llega con vias):
           mientras tanto no dibuja nada, así que ni se monta. */}
-      {vias && (
+      {vias && !movil && (
         <MiniMapa
           grid={vias.terrainGrid} meta={relieve.terrain} municipios={relieve.municipios}
           mirilla={mirilla} onIr={p => vista.current?.irA(p)} tema={tema}
         />
       )}
 
-      <BarraEscala escala={escala} />
+      {movil
+        ? (
+          // En el teléfono no caben tres cosas en el borde inferior: la escala
+          // y el crédito se apilan a la izquierda y dejan la derecha a la
+          // botonera (44 px + márgenes = 76).
+          <div style={{
+            position: 'fixed', left: borde('left'), bottom: borde('bottom'), zIndex: 20,
+            maxWidth: 'calc(100vw - 92px)', display: 'flex', flexDirection: 'column',
+            alignItems: 'flex-start', gap: 6, pointerEvents: 'none',
+          }}>
+            <BarraEscala escala={escala} enColumna />
+            <Atribucion imagen={imagen} enColumna />
+          </div>
+        )
+        : (
+          <>
+            <BarraEscala escala={escala} />
+            <Atribucion imagen={imagen} />
+          </>
+        )}
 
-      <Atribucion imagen={imagen} />
-
-      <BarraArchivo
+      {/* showSaveFilePicker no existe en un navegador de teléfono
+          (persist.ts lo detecta): el botón no tendría a dónde guardar. */}
+      {!movil && <BarraArchivo
         nombre={handle?.name ?? null}
         estado={handle ? estadoGuardado : null}
         pendiente={pendingHandle?.name ?? null}
         avisar={textoAviso(avisoCarga)}
         onElegir={onPickFile}
         onReconectar={onReconectar}
-      />
+      />}
     </>
   )
 }

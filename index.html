@@ -1,9 +1,29 @@
 <!doctype html>
 <html lang="es">
   <head><meta charset="utf-8" /><title>Táchira 3D</title>
-    <style>html,body,#root{margin:0;height:100%;background:var(--fondoSuave,#eef1f4);color:var(--texto,#1f2124);
-      font:14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
-      button,input,select{font:inherit}</style>
+    <!-- Sin esta línea un teléfono dibuja la página a 980 px y la encoge: todo
+         el chrome sale a un tercio de su tamaño. viewport-fit=cover lleva el
+         lienzo hasta el borde físico (el chrome se aparta con
+         env(safe-area-inset-*), src/ui/movil.ts). El zoom de página no se
+         bloquea (accesibilidad): el pellizco sobre el mapa no le llega al
+         navegador por el touch-action:none del lienzo. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#f5f6f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1a212a" media="(prefers-color-scheme: dark)" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <!-- overscroll-behavior: sin él, arrastrar el mapa hacia abajo en Chrome
+         Android dispara el "tirar para recargar". 100dvh y no 100%: en iOS
+         100vh incluye la barra de direcciones y el borde inferior del chrome
+         queda debajo de ella. -->
+    <style>html,body,#root{margin:0;height:100%;height:100dvh;background:var(--fondoSuave,#eef1f4);color:var(--texto,#1f2124);
+      font:14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden;
+      overscroll-behavior:none;-webkit-tap-highlight-color:transparent;-webkit-text-size-adjust:100%}
+      canvas{touch-action:none}
+      button,input,select{font:inherit}
+      /* Un input con letra menor a 16 px hace que iOS acerque la página al
+         enfocarlo, y no la vuelve a alejar. */
+      @media (max-width:640px){input{font-size:16px!important}}</style>
   </head>
   <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
 </html>
