@@ -50,6 +50,10 @@ const UMBRAL_CLIC_PX = 5
 // Un dedo no es un trackpad: la yema rueda al levantarse y un toque limpio
 // se mueve 6 a 10 px. 10 es la tolerancia de toque de MapLibre (tap_recognizer).
 const UMBRAL_TOQUE_PX = 10
+// Dos toques así de juntos acercan un paso: en el teléfono no hay botones de
+// zoom. 300 ms y 30 px son los de MapLibre y 3DTilesRendererJS.
+const DOBLE_TOQUE_MS = 300
+const DOBLE_TOQUE_PX = 30
 
 // Cuánto vale la marca que deja un marcador de capa al tocarlo. Entre su
 // pointerdown y el click nativo del mismo gesto pasan milisegundos; un segundo
@@ -126,17 +130,18 @@ function PuenteEscena () {
 // (LassoOverlay.tsx) sin ningún padre común en el árbol de React salvo App --
 // el ref es el único puente entre los dos.
 function Picker (
-  { positions, segIds, ways, index, normals, limites, onPick, pickerRef }:
+  { positions, segIds, ways, index, normals, limites, onPick, onDobleToque, pickerRef }:
   {
     positions: Float32Array; segIds: Float32Array
     ways: Way[]; index: Uint32Array; normals: Int8Array
     limites: Float32Array
     onPick: (i: number | null, add: boolean) => void
+    onDobleToque: () => void
     pickerRef: RefObject<PickerApi | null>
   },
 ) {
   const { pickAt, pickRegion } = usePicking({ positions, segIds, ways, index, normals, limites })
-  const { gl, scene } = useThree()
+  const { gl, scene, invalidate } = useThree()
 
   useEffect(() => { pickerRef.current = { pickAt, pickRegion } }, [pickerRef, pickAt, pickRegion])
 
@@ -150,6 +155,7 @@ function Picker (
     // cada órbita, que hoy se pagaba entero.
     let desde: { x: number; y: number } | null = null
     let dedo = false
+    let toque = { t: 0, x: 0, y: 0 }
     const onDown = (ev: PointerEvent) => { desde = { x: ev.clientX, y: ev.clientY }; dedo = ev.pointerType === 'touch' }
     const onClick = (ev: MouseEvent) => {
       // Un clic que empezó sobre un marcador de capa abre su ficha y no toca las
@@ -168,6 +174,20 @@ function Picker (
       scene.userData.marcadorTocado = 0
       if (marca && performance.now() - marca < VIGENCIA_MARCADOR_MS) return
       if (desde && Math.hypot(ev.clientX - desde.x, ev.clientY - desde.y) > (dedo ? UMBRAL_TOQUE_PX : UMBRAL_CLIC_PX)) return
+      if (dedo) {
+        const ahora = performance.now()
+        if (ahora - toque.t < DOBLE_TOQUE_MS &&
+          Math.hypot(ev.clientX - toque.x, ev.clientY - toque.y) < DOBLE_TOQUE_PX) {
+          // El segundo toque no elige nada: lo que había bajo el dedo ya lo
+          // eligió el primero. El cuadro se pide aquí porque un toque quieto
+          // no hace que OrbitControls dibuje.
+          toque.t = 0
+          onDobleToque()
+          invalidate()
+          return
+        }
+        toque = { t: ahora, x: ev.clientX, y: ev.clientY }
+      }
       const r = el.getBoundingClientRect()
       const i = pickAt(ev.clientX - r.left, ev.clientY - r.top)
       // Con el dedo, un toque que no le atina a nada no borra la selección: a
@@ -182,7 +202,7 @@ function Picker (
       el.removeEventListener('pointerdown', onDown)
       el.removeEventListener('click', onClick)
     }
-  }, [gl, scene, pickAt, onPick])
+  }, [gl, scene, invalidate, pickAt, onPick, onDobleToque])
   return null
 }
 
@@ -368,6 +388,7 @@ export default function App () {
   // que vive dentro del Canvas -- ver scene/Camera.tsx.
   const [escala, setEscala] = useState<Escala | null>(null)
   const vista = useRef<ApiVista | null>(null)
+  const acercarUnPaso = useCallback(() => vista.current?.acercar(), [])
   // La otra dirección del mismo puente: el minimapa deja acá su función de
   // repintado y <Vista> la llama en cada cuadro. No pasa por estado de React a
   // propósito -- ver el comentario en scene/Camera.tsx.
@@ -688,7 +709,7 @@ export default function App () {
                 positions={vias.positions} segIds={vias.segIds}
                 ways={vias.roads.ways} index={vias.index} normals={vias.normals}
                 limites={vias.juntas.limites}
-                onPick={onPick} pickerRef={pickerRef}
+                onPick={onPick} onDobleToque={acercarUnPaso} pickerRef={pickerRef}
               />
             </>
           )}

@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import { T } from './theme'
+import { usarMovil } from './movil'
 
 export interface Fila {
   id: string
@@ -36,6 +37,8 @@ export function PanelCapas ({ disponibles, visibles, onAlternar }: {
   visibles: Set<string>
   onAlternar: (id: string) => void
 }) {
+  // En el teléfono cada fila mide 44 px, el mínimo de un objetivo táctil.
+  const movil = usarMovil()
   return (
     <div style={panel} role="group" aria-label="Capas del mapa">
       {disponibles.map(f => {
@@ -43,7 +46,7 @@ export function PanelCapas ({ disponibles, visibles, onAlternar }: {
         return (
           <button key={f.id} onClick={() => onAlternar(f.id)} aria-pressed={activa}
             title={f.fallo ? `Esta capa no cargó: ${f.fallo}` : undefined}
-            style={{ ...fila, color: activa ? T.texto : T.texto3 }}>
+            style={{ ...fila, color: activa ? T.texto : T.texto3, minHeight: movil ? 44 : undefined }}>
             {/* La muestra hace de casilla y de leyenda a la vez: llena cuando
                 la capa está prendida, hueca cuando no, y del color con que se
                 dibuja en el mapa. Una casilla aparte más un cuadrito de color
